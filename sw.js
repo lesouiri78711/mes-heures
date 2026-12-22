@@ -1,5 +1,5 @@
 /* Mes Heures — service worker (fonctionne hors connexion) */
-const CACHE = 'mes-heures-v1';
+const CACHE = 'mes-heures-v2';
 const ASSETS = ['./', './index.html', './styles.css', './logic.js', './export.js', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon.svg'];
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
