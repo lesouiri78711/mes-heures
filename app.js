@@ -178,8 +178,8 @@
     const keys = Object.keys(state.clotures).filter(function (k) { return L.teamWeekTotal(state, k) > 0 || state.clotures[k].total > 0; }).sort().reverse();
     if (!keys.length) return '';
     return '<div class="section-head"><h2>Clôtures</h2><span>' + keys.length + '</span></div><section class="closure-list">' + keys.slice(0, 8).map(function (k) {
-      const cl = state.clotures[k]; const mod = L.clotureModifiee(state, k); const tot = L.teamWeekTotal(state, k);
-      return '<button class="closure-item' + (mod ? ' is-modified' : '') + '" data-action="open-closure" data-key="' + k + '"><span class="closure-check">' + (mod ? IC.warning : IC.check) + '</span><span class="closure-info"><strong>Semaine ' + L.isoWeek(L.fromISODate(k)).week + ' <em>' + L.weekRangeShort(k) + '</em></strong><span>' + cl.nb + (cl.nb > 1 ? ' collaborateurs' : ' collaborateur') + ' · ' + L.fmtHeures(tot) + ' · ' + (cl.origine === 'auto' ? 'Automatique' : 'Manuelle') + (mod ? ' · à mettre à jour' : '') + '</span></span><span class="day-chev">' + IC.chevron + '</span></button>';
+      const cl = state.clotures[k]; const mod = L.clotureModifiee(state, k); const tot = L.teamWeekTotal(state, k); const nbNow = L.teamWeekCollabs(state, k).length;
+      return '<button class="closure-item' + (mod ? ' is-modified' : '') + '" data-action="open-closure" data-key="' + k + '"><span class="closure-check">' + (mod ? IC.warning : IC.check) + '</span><span class="closure-info"><strong>Semaine ' + L.isoWeek(L.fromISODate(k)).week + ' <em>' + L.weekRangeShort(k) + '</em></strong><span>' + nbNow + (nbNow > 1 ? ' collaborateurs' : ' collaborateur') + ' · ' + L.fmtHeures(tot) + ' · ' + (cl.origine === 'auto' ? 'Automatique' : 'Manuelle') + (mod ? ' · à mettre à jour' : '') + '</span></span><span class="day-chev">' + IC.chevron + '</span></button>';
     }).join('') + '</section>';
   }
   function pickerHTML() {
