@@ -112,6 +112,7 @@
     if (!c) return '<section class="empty-card"><div class="empty-icon">' + IC.users + '</div><h3>Aucun collaborateur actif</h3><p>Ajoutez un collaborateur pour commencer à saisir ses heures.</p><button class="btn btn-primary" data-action="add-collab">' + IC.plus + ' Ajouter un collaborateur</button></section>';
     const cr = carnet(c); const key = ui.weekKey; const monday = L.fromISODate(key);
     const total = L.weekTotal(cr, key); const breakdown = L.weekBreakdown(cr, key); const worked = L.weekDaysWorked(cr, key);
+    const affs = L.weekAffaires(cr, key); const multiAff = affs.length > 1;
     const isCurrent = key === L.weekKeyOf(new Date()); const todayKey = L.weekKeyOf(new Date()); const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
     const cls = state.clotures[key]; const mod = L.clotureModifiee(state, key);
     const iso = L.isoWeek(monday); const wkLabel = 'Semaine ' + iso.week;
@@ -122,7 +123,12 @@
     let days = '';
     for (let i = 0; i < 7; i++) {
       const d = L.addDays(monday, i); const dt = L.dayTotal(cr, key, i); const parts = [];
-      state.types.forEach(function (t) { const v = L.getHours(cr, key, i, t.id); if (v > 0) parts.push('<span class="day-part"><i style="background:' + c.couleur + '"></i>' + esc(t.nom) + ' · <strong>' + L.fmtHeures(v) + '</strong></span>'); });
+      affs.forEach(function (af) {
+        state.types.forEach(function (t) {
+          const v = L.getHours(cr, key, i, t.id, af.id);
+          if (v > 0) parts.push('<span class="day-part"><i style="background:' + c.couleur + '"></i>' + (multiAff && af.numero ? esc(af.numero) + ' · ' : '') + esc(t.nom) + ' · <strong>' + L.fmtHeures(v) + '</strong></span>');
+        });
+      });
       const isToday = key === todayKey && i === todayIdx;
       days += '<button class="day-row' + (isToday ? ' is-today' : '') + (dt > 0 ? ' has-hours' : '') + '" data-action="open-day" data-i="' + i + '" aria-label="' + L.dayLongLabel(key, i) + '">' +
         '<span class="day-date"><span class="day-dow">' + L.JOURS[i].court + '</span><span class="day-num">' + d.getDate() + '</span><span class="day-mon">' + L.MOIS_ABR[d.getMonth()] + '</span></span>' +
@@ -135,17 +141,23 @@
     } else if (isCurrent) {
       notice = '<div class="notice notice--info"><span class="notice-ic">' + IC.clock + '</span><div><strong>Clôture automatique dimanche soir</strong><span>Vous pouvez aussi générer la clôture quand vous voulez depuis Tableaux.</span></div></div>';
     }
+    const affHtml = affs.map(function (af) {
+      const at = L.affaireTotal(cr, key, af.id); const num = af.numero || 'Sans numéro';
+      return '<button class="affaire-item" data-action="edit-affaire" data-id="' + esc(af.id) + '"><span class="affaire-ic">' + IC.doc + '</span><span class="affaire-copy"><span class="affaire-label">N° d\'affaire</span><strong>' + esc(num) + '</strong></span><span class="affaire-hours">' + L.fmtHeures(at) + '</span><span class="day-chev">' + IC.chevron + '</span></button>';
+    }).join('') + '<button class="affaire-add" data-action="add-affaire">' + IC.plus + '<span>Ajouter une autre affaire</span></button>';
     return '<div class="saisie-wrap">' + collabStrip() +
       '<section class="week-card">' +
         '<div class="week-nav"><button class="round-btn" data-action="prev-week" aria-label="Semaine précédente">' + IC.back + '</button><div class="week-center"><span class="week-eyebrow">' + wkLabel + ' <em>' + L.weekRangeShort(key) + '</em></span><span class="week-collab"><i style="background:' + c.couleur + '"></i>' + esc(c.nom) + '</span></div><button class="round-btn" data-action="next-week" aria-label="Semaine suivante">' + IC.chevron + '</button></div>' +
         '<div class="week-hero"><div class="week-total"><span class="big-num">' + L.fmtNum(total) + '</span><span class="big-unit">h</span><span class="big-label">Total de la semaine</span></div><div class="week-side">' + side + '</div></div>' +
         '<div class="week-foot"><div>' + statusPill(key) + '</div>' + (!isCurrent ? '<button class="link-btn" data-action="this-week">Revenir à cette semaine</button>' : '<span class="week-foot-note">Mise à jour automatique</span>') + '</div>' +
       '</section>' +
+      '<div class="section-head section-head--affaires"><h2>Affaires de la semaine</h2><span>' + affs.length + (affs.length > 1 ? ' affaires' : ' affaire') + '</span></div>' +
+      '<section class="affaire-list" aria-label="Affaires de la semaine">' + affHtml + '</section>' +
       '<div class="quick-row"><button class="btn btn-soft btn-wide" data-action="open-quick">' + IC.bolt + ' Remplir rapidement la semaine</button></div>' +
       notice +
       '<div class="section-head"><h2>Détail des journées</h2><span>Touchez un jour pour saisir</span></div>' +
       '<section class="day-list" aria-label="Jours de la semaine">' + days + '</section>' +
-      '<p class="foot-hint">Chaque ligne est un intitulé de votre tableau (chantier jour, chantier nuit…). Les totaux se calculent seuls.</p>' +
+      '<p class="foot-hint">Vous pouvez saisir plusieurs numéros d\'affaires dans la même semaine. Chaque affaire garde ses heures et ses lignes chantier jour / nuit dans le tableau.</p>' +
     '</div>';
   }
 
@@ -161,7 +173,7 @@
     if (!active.length) h += '<section class="empty-card"><p>Aucun collaborateur actif.</p></section>';
     h += '<section class="team-list">' + active.map(function (c) {
       const cr = carnet(c); const wk = L.weekTotal(cr, L.weekKeyOf(new Date())); const totalAll = L.collabTotal(c);
-      return '<article class="collab-card"><div class="collab-card-top"><span class="avatar avatar--lg" style="background:' + c.couleur + '">' + esc(initials(c.nom)) + '</span><div class="collab-id"><h3>' + esc(c.nom) + '</h3><p>' + (c.qualification ? esc(c.qualification) : 'Qualification non renseignée') + (c.agence ? ' · ' + esc(c.agence) : '') + '</p><p class="collab-affaire">Affaire ' + (c.affaire ? esc(c.affaire) : '—') + ' · ' + L.fmtHeures(wk) + ' cette semaine · ' + L.fmtHeures(totalAll) + ' au total</p></div></div>' +
+      return '<article class="collab-card"><div class="collab-card-top"><span class="avatar avatar--lg" style="background:' + c.couleur + '">' + esc(initials(c.nom)) + '</span><div class="collab-id"><h3>' + esc(c.nom) + '</h3><p>' + (c.qualification ? esc(c.qualification) : 'Qualification non renseignée') + (c.agence ? ' · ' + esc(c.agence) : '') + '</p><p class="collab-affaire">Affaire habituelle ' + (c.affaire ? esc(c.affaire) : '—') + ' · ' + L.fmtHeures(wk) + ' cette semaine · ' + L.fmtHeures(totalAll) + ' au total</p></div></div>' +
         '<div class="collab-card-actions"><button class="mini-btn mini-btn--primary" data-action="select-collab" data-id="' + c.id + '">' + IC.clock + ' Saisir ses heures</button><button class="mini-btn" data-action="edit-collab" data-id="' + c.id + '">' + IC.edit + ' Modifier</button><button class="mini-btn mini-btn--danger" data-action="ask-archive" data-id="' + c.id + '">' + IC.trash + ' Retirer</button></div></article>';
     }).join('') + '</section>';
     if (archived.length) {
@@ -255,7 +267,7 @@
     h += '<div class="section-head"><h2>Mes données</h2><span>Sur ce téléphone</span></div><section class="card settings-card"><p class="card-intro">Vos heures sont enregistrées uniquement dans ce téléphone. Faites une sauvegarde avant de changer d\'appareil.</p><button class="btn btn-outline btn-wide" data-action="backup">' + IC.download + ' Sauvegarder mes données</button><button class="btn btn-outline btn-wide" data-action="pick-import">' + IC.upload + ' Restaurer une sauvegarde</button><button class="btn btn-ghost-danger btn-wide" data-action="ask-reset">' + IC.trash + ' Effacer toutes les données</button><input type="file" id="importFile" accept="application/json,.json" hidden></section>';
     h += '<div class="section-head"><h2>Application</h2><span>Installable</span></div><section class="card settings-card"><p class="card-intro">Installez Mes Heures sur l\'écran d\'accueil : elle s\'ouvre comme une application et fonctionne sans connexion.</p>';
     if (ui.deferredInstall) h += '<button class="btn btn-primary btn-wide" data-action="install">' + IC.install + ' Installer l\'application</button>'; else h += '<div class="install-tip"><strong>Android</strong> : menu du navigateur → « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».</div><div class="install-tip"><strong>iPhone</strong> : bouton Partager → « Sur l\'écran d\'accueil ».</div>';
-    h += '</section><footer class="about"><span class="about-mark">' + IC.clock + '</span><div><strong>Mes Heures</strong><span>Pointages collaborateurs · version 1.0</span><span>Clôture automatique le dimanche soir, ou à la demande.</span></div></footer></div>';
+    h += '</section><footer class="about"><span class="about-mark">' + IC.clock + '</span><div><strong>Mes Heures</strong><span>Pointages collaborateurs · version 1.1</span><span>Clôture automatique le dimanche soir, ou à la demande.</span></div></footer></div>';
     return h;
   }
 
@@ -271,6 +283,7 @@
     const s = ui.sheet; let html = '';
     if (s.type === 'day') { html = sheetDay(s); }
     else if (s.type === 'quick') { html = sheetQuick(s); }
+    else if (s.type === 'affaire') { html = sheetAffaire(s); }
     else if (s.type === 'collab') { html = sheetCollab(s); }
     else if (s.type === 'confirm') { html = sheetConfirm(s); }
     else if (s.type === 'ready') { html = sheetReady(s); }
@@ -279,26 +292,48 @@
   }
   function sheetDay(s) {
     const c = L.getCollab(state, s.collabId); if (!c) return ''; const cr = carnet(c); const key = s.weekKey; const d = s.dayIdx;
-    const val = function (tid) { return L.getHours(cr, key, d, tid); }; const dt = L.dayTotal(cr, key, d);
+    const affs = L.weekAffaires(cr, key); const dt = L.dayTotal(cr, key, d);
     let h = '<div class="sheet-grab"></div><div class="sheet-head"><div><span class="sheet-eyebrow">Semaine ' + L.isoWeek(L.fromISODate(key)).week + ' · ' + esc(firstName(c.nom)) + '</span><h2>' + L.dayLongLabel(key, d) + '</h2></div>' + sheetCloseBtn() + '</div><div class="sheet-body">';
-    state.types.forEach(function (t, i) {
-      const v = val(t.id); const color = i === 0 ? '#0E7490' : (i === 1 ? '#C2410C' : L.COULEURS[i % L.COULEURS.length]);
-      const presets = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10];
-      h += '<div class="type-edit"><div class="type-edit-head"><span class="type-dot" style="background:' + color + '"></span><div class="type-edit-name">' + esc(t.nom) + '</div></div>' +
-        '<div class="stepper-row"><button class="step-btn" data-action="step-day" data-type="' + t.id + '" data-delta="-0.5" aria-label="Diminuer"' + (v <= 0 ? ' disabled' : '') + '>−</button><div class="step-val">' + L.fmtNum(v) + '<small>h</small></div><button class="step-btn" data-action="step-day" data-type="' + t.id + '" data-delta="0.5" aria-label="Augmenter">+</button></div>' +
-        '<div class="presets">' + presets.map(function (p) { return '<button class="preset' + (Math.abs(v - p) < 0.001 ? ' is-active' : '') + '" data-action="set-day" data-type="' + t.id + '" data-val="' + p + '">' + p + ' h</button>'; }).join('') + '</div></div>';
+    affs.forEach(function (af) {
+      const at = L.affaireTotal(cr, key, af.id); const num = af.numero || 'Sans numéro';
+      h += '<div class="affaire-edit-head"><div class="affaire-edit-title"><span class="affaire-edit-label">Affaire</span><strong>' + esc(num) + '</strong></div><span class="affaire-edit-total">' + L.fmtHeures(at) + ' cette semaine</span></div>';
+      state.types.forEach(function (t, i) {
+        const v = L.getHours(cr, key, d, t.id, af.id); const color = i === 0 ? '#0E7490' : (i === 1 ? '#C2410C' : L.COULEURS[i % L.COULEURS.length]);
+        const presets = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10];
+        h += '<div class="type-edit"><div class="type-edit-head"><span class="type-dot" style="background:' + color + '"></span><div class="type-edit-name">' + esc(t.nom) + '</div></div>' +
+          '<div class="stepper-row"><button class="step-btn" data-action="step-day" data-type="' + t.id + '" data-affaire="' + esc(af.id) + '" data-delta="-0.5" aria-label="Diminuer"' + (v <= 0 ? ' disabled' : '') + '>−</button><div class="step-val">' + L.fmtNum(v) + '<small>h</small></div><button class="step-btn" data-action="step-day" data-type="' + t.id + '" data-affaire="' + esc(af.id) + '" data-delta="0.5" aria-label="Augmenter">+</button></div>' +
+          '<div class="presets">' + presets.map(function (p) { return '<button class="preset' + (Math.abs(v - p) < 0.001 ? ' is-active' : '') + '" data-action="set-day" data-type="' + t.id + '" data-affaire="' + esc(af.id) + '" data-val="' + p + '">' + p + ' h</button>'; }).join('') + '</div></div>';
+      });
     });
-    h += '<div class="sheet-total"><span>Total de la journée</span><strong>' + L.fmtHeures(dt) + '</strong></div><div class="sheet-actions"><button class="btn btn-ghost-danger" data-action="clear-day">Effacer</button><button class="btn btn-primary" data-action="close-sheet">Terminé</button></div><p class="sheet-note">Les heures sont enregistrées automatiquement sur ce téléphone.</p></div>';
+    h += '<button class="btn btn-soft btn-wide btn-small add-affaire-day" data-action="add-affaire">' + IC.plus + ' Ajouter une autre affaire</button>';
+    h += '<div class="sheet-total"><span>Total de la journée</span><strong>' + L.fmtHeures(dt) + '</strong></div><div class="sheet-actions"><button class="btn btn-ghost-danger" data-action="clear-day">Effacer</button><button class="btn btn-primary" data-action="close-sheet">Terminé</button></div><p class="sheet-note">Les heures sont enregistrées automatiquement sur ce téléphone. Le total de la journée additionne toutes les affaires.</p></div>';
     return h;
   }
   function sheetQuick(s) {
     const c = L.getCollab(state, s.collabId); if (!c) return ''; const cr = carnet(c); const monday = L.fromISODate(s.weekKey);
-    let h = '<div class="sheet-grab"></div><div class="sheet-head"><div><span class="sheet-eyebrow">Semaine ' + L.isoWeek(monday).week + ' · ' + esc(firstName(c.nom)) + '</span><h2>Remplir ma semaine</h2></div>' + sheetCloseBtn() + '</div><div class="sheet-body"><p class="sheet-intro">Choisissez les jours, puis les heures à appliquer sur chaque ligne.</p><div class="quick-days">' + L.JOURS.map(function (j, i) { return '<button class="day-toggle' + (s.days[i] ? ' is-on' : '') + '" data-action="quick-toggle-day" data-i="' + i + '"><span>' + j.court + '</span><strong>' + L.addDays(monday, i).getDate() + '</strong></button>'; }).join('') + '</div>';
+    const affs = L.weekAffaires(cr, s.weekKey); const cur = affs.filter(function (a) { return a.id === s.affaireId; })[0] || affs[0];
+    if (cur && s.affaireId !== cur.id) s.affaireId = cur.id;
+    let h = '<div class="sheet-grab"></div><div class="sheet-head"><div><span class="sheet-eyebrow">Semaine ' + L.isoWeek(monday).week + ' · ' + esc(firstName(c.nom)) + '</span><h2>Remplir ma semaine</h2></div>' + sheetCloseBtn() + '</div><div class="sheet-body"><p class="sheet-intro">Choisissez l\'affaire, les jours, puis les heures à appliquer sur chaque ligne.</p>';
+    h += '<div class="quick-affaires" aria-label="Choisir l\'affaire">' + affs.map(function (af) { return '<button class="quick-affaire' + (af.id === s.affaireId ? ' is-active' : '') + '" data-action="quick-affaire" data-id="' + esc(af.id) + '"><span>Affaire</span><strong>' + esc(af.numero || 'Sans numéro') + '</strong></button>'; }).join('') + '</div>';
+    h += '<div class="quick-days">' + L.JOURS.map(function (j, i) { return '<button class="day-toggle' + (s.days[i] ? ' is-on' : '') + '" data-action="quick-toggle-day" data-i="' + i + '"><span>' + j.court + '</span><strong>' + L.addDays(monday, i).getDate() + '</strong></button>'; }).join('') + '</div>';
     state.types.forEach(function (t, i) {
       const v = s.values[t.id] || 0; const color = i === 0 ? '#0E7490' : (i === 1 ? '#C2410C' : L.COULEURS[i % L.COULEURS.length]);
       h += '<div class="type-edit type-edit--compact"><div class="type-edit-head"><span class="type-dot" style="background:' + color + '"></span><div class="type-edit-name">' + esc(t.nom) + '</div></div><div class="stepper-row"><button class="step-btn" data-action="quick-step" data-type="' + t.id + '" data-delta="-0.5" aria-label="Diminuer"' + (v <= 0 ? ' disabled' : '') + '>−</button><div class="step-val">' + L.fmtNum(v) + '<small>h</small></div><button class="step-btn" data-action="quick-step" data-type="' + t.id + '" data-delta="0.5" aria-label="Augmenter">+</button></div><div class="presets">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(function (p) { return '<button class="preset' + (Math.abs(v - p) < 0.001 ? ' is-active' : '') + '" data-action="quick-set" data-type="' + t.id + '" data-val="' + p + '">' + p + ' h</button>'; }).join('') + '</div></div>';
     });
-    h += '<p class="sheet-note">Pour chaque ligne, les heures choisies remplacent celles des jours sélectionnés. Une ligne laissée à 0 h n\'est pas modifiée.</p><button class="btn btn-primary btn-wide" data-action="quick-apply">Appliquer au jours sélectionnés</button></div>';
+    h += '<p class="sheet-note">Les heures choisies remplacent celles des jours sélectionnés pour l\'affaire <strong>' + esc(cur ? (cur.numero || 'Sans numéro') : '') + '</strong> uniquement. Une ligne laissée à 0 h n\'est pas modifiée.</p><button class="btn btn-primary btn-wide" data-action="quick-apply">Appliquer aux jours sélectionnés</button></div>';
+    return h;
+  }
+  function sheetAffaire(s) {
+    const c = L.getCollab(state, s.collabId); if (!c) return ''; const cr = carnet(c); const key = s.weekKey;
+    const af = s.mode === 'edit' ? (L.weekAffaires(cr, key).filter(function (a) { return a.id === s.id; })[0] || null) : null;
+    const virt = !!(af && af.virtuel); const total = af ? L.affaireTotal(cr, key, af.id) : 0;
+    let h = '<div class="sheet-grab"></div><div class="sheet-head"><div><span class="sheet-eyebrow">Semaine ' + L.isoWeek(L.fromISODate(key)).week + ' · ' + esc(firstName(c.nom)) + '</span><h2>' + (s.mode === 'new' ? 'Ajouter une affaire' : 'Modifier l\'affaire') + '</h2></div>' + sheetCloseBtn() + '</div><div class="sheet-body">';
+    h += '<p class="sheet-intro">Cette affaire sera ajoutée uniquement à cette semaine. Vous pourrez saisir des heures chantier jour ou nuit sur chacune de ses lignes.</p>';
+    h += '<label class="field"><span>Numéro d\'affaire <em>*</em></span><input id="af-num" type="text" autocomplete="off" value="' + esc(af ? af.numero : '') + '" placeholder="ex. 2600888" maxlength="40"></label>';
+    if (s.mode === 'edit' && af && !virt) h += '<div class="sheet-total"><span>Heures déjà saisies</span><strong>' + L.fmtHeures(total) + '</strong></div>';
+    h += '<button class="btn btn-primary btn-wide" data-action="save-affaire" data-id="' + (af && !virt ? af.id : '') + '">' + (s.mode === 'new' ? 'Ajouter cette affaire' : 'Enregistrer le numéro') + '</button>';
+    if (s.mode === 'edit' && af && !virt) h += '<button class="btn btn-ghost-danger btn-wide" data-action="ask-remove-affaire" data-id="' + af.id + '">' + IC.trash + ' Retirer cette affaire de la semaine</button>';
+    h += '<p class="sheet-note">Le numéro d\'affaire apparaît dans la colonne « Affaire » du tableau, sur chaque ligne d\'heures correspondante.</p></div>';
     return h;
   }
   function sheetCollab(s) {
@@ -308,8 +343,8 @@
     h += '<label class="field"><span>Nom complet <em>*</em></span><input id="cf-nom" type="text" autocomplete="off" value="' + esc(nom) + '" placeholder="Prénom NOM" maxlength="80"></label>';
     h += '<label class="field"><span>Qualification</span><input id="cf-qual" type="text" autocomplete="off" value="' + esc(qual) + '" placeholder="ex. électricien intérimaire" maxlength="80"></label>';
     h += '<label class="field"><span>Agence</span><input id="cf-agence" type="text" autocomplete="off" value="' + esc(ag) + '" placeholder="ex. CRIT BEAUVAIS" maxlength="80"><div class="suggest-row"><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="CRIT BEAUVAIS">CRIT BEAUVAIS</button><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="ADEQUAT">ADEQUAT</button></div></label>';
-    h += '<label class="field"><span>N° d\'affaire</span><input id="cf-affaire" type="text" inputmode="text" autocomplete="off" value="' + esc(af) + '" placeholder="ex. 2600499" maxlength="40"></label>';
-    h += '<p class="sheet-note">Ces informations figurent en tête du bloc de ce collaborateur dans chaque tableau.</p><button class="btn btn-primary btn-wide" data-action="save-collab" data-id="' + (editing ? c.id : '') + '">' + (editing ? 'Enregistrer les modifications' : 'Ajouter à l\'équipe') + '</button>';
+    h += '<label class="field"><span>N° d\'affaire habituel</span><input id="cf-affaire" type="text" inputmode="text" autocomplete="off" value="' + esc(af) + '" placeholder="ex. 2600499" maxlength="40"></label>';
+    h += '<p class="sheet-note">Ces informations figurent en tête du bloc de ce collaborateur. Le numéro habituel est proposé par défaut ; vous pouvez ajouter d\'autres affaires semaine par semaine dans l\'onglet Semaine.</p><button class="btn btn-primary btn-wide" data-action="save-collab" data-id="' + (editing ? c.id : '') + '">' + (editing ? 'Enregistrer les modifications' : 'Ajouter à l\'équipe') + '</button>';
     if (editing) h += '<button class="btn btn-ghost-danger btn-wide" data-action="ask-archive" data-id="' + c.id + '">' + IC.trash + ' Retirer ce collaborateur de l\'équipe</button>';
     h += '</div>'; return h;
   }
@@ -324,8 +359,8 @@
   function sheetWelcome(s) {
     const c = activeCollab() || state.collaborateurs[0];
     let h = '<div class="welcome-wrap"><div class="welcome-mark">' + IC.clock + '</div><span class="welcome-eyebrow">Bienvenue</span><h2>Mes Heures</h2><p class="welcome-text">Le carnet de pointage de votre équipe. Saisissez les heures de chacun sur votre téléphone, le tableau se génère tout seul.</p>';
-    h += '<div class="welcome-features"><div><span>' + IC.users + '</span><p><strong>Plusieurs collaborateurs</strong>Chacun a sa fiche et son bloc dans le tableau.</p></div><div><span>' + IC.clock + '</span><p><strong>Clôture automatique</strong>Chaque dimanche soir, ou à la demande.</p></div><div><span>' + IC.doc + '</span><p><strong>PDF et Excel</strong>Le même modèle que votre tableau, prêt à envoyer.</p></div></div>';
-    h += '<div class="welcome-form"><span class="welcome-form-title">Premier collaborateur</span><label class="field"><span>Nom complet <em>*</em></span><input id="cf-nom" type="text" autocomplete="off" value="' + esc(c ? c.nom : 'Jean Wilner Maignant') + '" placeholder="Prénom NOM" maxlength="80"></label><label class="field"><span>Qualification</span><input id="cf-qual" type="text" autocomplete="off" value="' + esc(c ? c.qualification : '') + '" placeholder="ex. électricien intérimaire" maxlength="80"></label><label class="field"><span>Agence</span><input id="cf-agence" type="text" autocomplete="off" value="' + esc(c ? c.agence : '') + '" placeholder="ex. CRIT BEAUVAIS" maxlength="80"><div class="suggest-row"><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="CRIT BEAUVAIS">CRIT BEAUVAIS</button><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="ADEQUAT">ADEQUAT</button></div></label><label class="field"><span>N° d\'affaire</span><input id="cf-affaire" type="text" inputmode="text" autocomplete="off" value="' + esc(c ? c.affaire : '2600499') + '" placeholder="ex. 2600499" maxlength="40"></label></div>';
+    h += '<div class="welcome-features"><div><span>' + IC.users + '</span><p><strong>Plusieurs collaborateurs</strong>Chacun a sa fiche, son bloc et peut avoir plusieurs affaires dans la même semaine.</p></div><div><span>' + IC.clock + '</span><p><strong>Clôture automatique</strong>Chaque dimanche soir, ou à la demande.</p></div><div><span>' + IC.doc + '</span><p><strong>PDF et Excel</strong>Le même modèle que votre tableau, prêt à envoyer.</p></div></div>';
+    h += '<div class="welcome-form"><span class="welcome-form-title">Premier collaborateur</span><label class="field"><span>Nom complet <em>*</em></span><input id="cf-nom" type="text" autocomplete="off" value="' + esc(c ? c.nom : 'Jean Wilner Maignant') + '" placeholder="Prénom NOM" maxlength="80"></label><label class="field"><span>Qualification</span><input id="cf-qual" type="text" autocomplete="off" value="' + esc(c ? c.qualification : '') + '" placeholder="ex. électricien intérimaire" maxlength="80"></label><label class="field"><span>Agence</span><input id="cf-agence" type="text" autocomplete="off" value="' + esc(c ? c.agence : '') + '" placeholder="ex. CRIT BEAUVAIS" maxlength="80"><div class="suggest-row"><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="CRIT BEAUVAIS">CRIT BEAUVAIS</button><button type="button" class="suggest" data-action="fill-field" data-field="cf-agence" data-value="ADEQUAT">ADEQUAT</button></div></label><label class="field"><span>N° d\'affaire principal</span><input id="cf-affaire" type="text" inputmode="text" autocomplete="off" value="' + esc(c ? c.affaire : '2600499') + '" placeholder="ex. 2600499" maxlength="40"></label></div>';
     h += '<button class="btn btn-accent btn-wide btn-welcome" data-action="welcome-submit">Ouvrir mon carnet</button><p class="welcome-foot">Vos données restent sur ce téléphone. Vous pourrez modifier ces informations dans Réglages.</p></div>';
     return h;
   }
@@ -352,6 +387,37 @@
   function setTab(tab) { ui.tab = tab; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   function addCollabSheet() { openSheet({ type: 'collab', isNew: true }); setTimeout(function () { const el = $('cf-nom'); if (el) el.focus(); }, 260); }
   function editCollabSheet(id) { openSheet({ type: 'collab', isNew: false, id: id }); }
+  function quickValuesFor(cr, key, affaireId) {
+    const vals = {};
+    state.types.forEach(function (t) { let v = 0; for (let i = 0; i < 7; i++) { const h = L.getHours(cr, key, i, t.id, affaireId); if (h > 0 && v === 0) v = h; } vals[t.id] = v; });
+    return vals;
+  }
+  function openAffaireSheet(mode, id, returnDay) {
+    const c = activeCollab(); if (!c) return;
+    openSheet({ type: 'affaire', mode: mode, id: id || null, collabId: c.id, weekKey: ui.weekKey, returnDay: returnDay || null });
+    setTimeout(function () { const el = $('af-num'); if (el) { el.focus(); el.select(); } }, 260);
+  }
+  function saveAffaireFromForm(id) {
+    const s = ui.sheet; if (!s || s.type !== 'affaire') return; const c = L.getCollab(state, s.collabId); if (!c) return; const cr = carnet(c);
+    const inp = $('af-num'); const num = (inp && inp.value || '').trim();
+    if (!num) { toast('Indiquez le numéro d\'affaire.'); if (inp) inp.focus(); return; }
+    const res = s.mode === 'new' ? L.addAffaire(cr, s.weekKey, num) : L.updateAffaire(cr, s.weekKey, s.id, num);
+    if (!res.ok) { if (res.reason === 'duplicate') toast('Ce numéro d\'affaire est déjà dans cette semaine.'); else toast('Indiquez un numéro d\'affaire valide.'); if (inp) inp.focus(); return; }
+    const wasNew = s.mode === 'new'; const ret = s.returnDay || null;
+    save(); closeSheet(); render();
+    if (wasNew) toast(res.created ? 'Affaire ' + num + ' ajoutée à la semaine.' : 'Cette affaire est déjà dans la semaine.'); else toast('Numéro d\'affaire mis à jour.');
+    if (ret) setTimeout(function () { openSheet(ret); }, 30);
+  }
+  function askRemoveAffaire(collabId, weekKey, affaireId) {
+    const c = L.getCollab(state, collabId); if (!c) return; const cr = carnet(c); const af = L.findAffaire(cr, weekKey, affaireId); if (!af) return;
+    const total = L.affaireTotal(cr, weekKey, affaireId); const num = af.numero || 'Sans numéro';
+    const txt = total > 0 ? 'Les <strong>' + L.fmtHeures(total) + '</strong> enregistrées sur cette affaire seront retirées de la semaine. Les autres affaires et leurs heures ne sont pas modifiées.' : 'Cette affaire ne contient aucune heure. Elle sera simplement retirée de cette semaine.';
+    openSheet({ type: 'confirm', title: 'Retirer l\'affaire ' + esc(num) + ' ?', text: txt, confirmLabel: 'Retirer l\'affaire', confirm: 'remove-affaire:' + collabId + '|' + weekKey + '|' + affaireId, danger: total > 0 });
+  }
+  function doRemoveAffaire(collabId, weekKey, affaireId) {
+    const c = L.getCollab(state, collabId); if (!c) return; const cr = carnet(c);
+    L.removeAffaire(cr, weekKey, affaireId); save(); closeSheet(); render(); toast('Affaire retirée de la semaine.');
+  }
   function saveCollabFromForm(id) {
     const nom = ($('cf-nom').value || '').trim(); const qual = ($('cf-qual').value || '').trim(); const ag = ($('cf-agence').value || '').trim(); const af = ($('cf-affaire').value || '').trim();
     if (!nom) { toast('Indiquez le nom du collaborateur.'); $('cf-nom').focus(); return; }
@@ -371,13 +437,13 @@
   function askReset() { openSheet({ type: 'confirm', title: 'Effacer toutes les données ?', text: 'Tous les collaborateurs, leurs heures et leurs clôtures seront supprimés de ce téléphone. Cette action est définitive.', confirmLabel: 'Tout effacer', confirm: 'reset', danger: true }); }
   function askDeleteType(id) {
     const t = state.types.filter(function (x) { return x.id === id; })[0]; if (!t) return; let used = false;
-    state.collaborateurs.forEach(function (c) { Object.keys(c.semaines).forEach(function (k) { c.semaines[k].jours.forEach(function (d) { if (Number(d[id]) > 0) used = true; }); }); });
+    state.collaborateurs.forEach(function (c) { Object.keys(c.semaines).forEach(function (k) { const w = c.semaines[k]; (w.affaires || []).forEach(function (af) { af.jours.forEach(function (d) { if (Number(d[id]) > 0) used = true; }); }); }); });
     if (used) openSheet({ type: 'confirm', title: 'Supprimer cette ligne ?', text: 'Des heures sont enregistrées sur <strong>« ' + esc(t.nom) + ' »</strong>. En supprimant la ligne, ces heures seront effacées de tous les collaborateurs.', confirmLabel: 'Supprimer la ligne', confirm: 'delete-type:' + id, danger: true });
     else doDeleteType(id);
   }
   function doDeleteType(id) {
     state.types = state.types.filter(function (t) { return t.id !== id; });
-    state.collaborateurs.forEach(function (c) { Object.keys(c.semaines).forEach(function (k) { c.semaines[k].jours.forEach(function (d) { delete d[id]; }); const w = c.semaines[k]; if (!w.jours.some(function (d) { return Object.keys(d).length; })) delete c.semaines[k]; }); });
+    state.collaborateurs.forEach(function (c) { Object.keys(c.semaines).forEach(function (k) { const w = c.semaines[k]; (w.affaires || []).forEach(function (af) { af.jours.forEach(function (d) { delete d[id]; }); }); if (!(w.affaires || []).some(function (af) { return af.jours.some(function (d) { return Object.keys(d).length; }); })) delete c.semaines[k]; }); });
     save(); closeSheet(); render(); toast('Ligne supprimée.');
   }
   function backup() { const d = new Date(); const name = 'Mes_Heures_Sauvegarde_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json'; E.downloadBlob(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), name); toast('Sauvegarde téléchargée.'); }
@@ -441,35 +507,40 @@
     if (a === 'select-collab') { const id = el.dataset.id; setActive(id); ui.tab = 'saisie'; render(); return; }
     if (a === 'add-collab') { addCollabSheet(); return; }
     if (a === 'edit-collab') { editCollabSheet(el.dataset.id); return; }
+    if (a === 'add-affaire') { const c = activeCollab(); if (!c) return; const cur = ui.sheet; const ret = (cur && cur.type === 'day') ? { type: 'day', collabId: cur.collabId, weekKey: cur.weekKey, dayIdx: cur.dayIdx } : null; openAffaireSheet('new', null, ret); return; }
+    if (a === 'edit-affaire') { openAffaireSheet('edit', el.dataset.id, null); return; }
+    if (a === 'save-affaire') { saveAffaireFromForm(el.dataset.id || null); return; }
+    if (a === 'ask-remove-affaire') { const s = ui.sheet; if (!s || s.type !== 'affaire') return; askRemoveAffaire(s.collabId, s.weekKey, el.dataset.id); return; }
     if (a === 'fill-field') { const f = $(el.dataset.field); if (f) { f.value = el.dataset.value; f.dispatchEvent(new Event('input', { bubbles: true })); } return; }
     if (a === 'save-collab') { saveCollabFromForm(el.dataset.id || null); return; }
     if (a === 'ask-archive') { askArchive(el.dataset.id); return; }
     if (a === 'ask-delete') { askDelete(el.dataset.id); return; }
     if (a === 'reactivate') { reactivateCollab(el.dataset.id); return; }
-    if (a === 'confirm-ok') { const v = el.dataset.confirm || ''; if (v.indexOf('archive:') === 0) archiveCollab(v.slice(8)); else if (v.indexOf('delete:') === 0) deleteCollab(v.slice(7)); else if (v.indexOf('delete-type:') === 0) doDeleteType(v.slice(12)); else if (v === 'reset') { state = L.defaultState(); state.meta.onboarded = true; const f = state.collaborateurs[0]; ui.activeId = f.id; state.meta.lastCollab = f.id; ui.weekKey = L.weekKeyOf(new Date()); ui.tableWeek = ui.weekKey; ui.tableMonth = L.monthKeyOfDate(new Date()); save(); closeSheet(); render(); toast('Toutes les données ont été effacées.'); } else if (v === 'import') { doImport(); } return; }
+    if (a === 'confirm-ok') { const v = el.dataset.confirm || ''; if (v.indexOf('archive:') === 0) archiveCollab(v.slice(8)); else if (v.indexOf('delete:') === 0) deleteCollab(v.slice(7)); else if (v.indexOf('delete-type:') === 0) doDeleteType(v.slice(12)); else if (v.indexOf('remove-affaire:') === 0) { const p = v.slice(15).split('|'); doRemoveAffaire(p[0], p[1], p[2]); } else if (v === 'reset') { state = L.defaultState(); state.meta.onboarded = true; const f = state.collaborateurs[0]; ui.activeId = f.id; state.meta.lastCollab = f.id; ui.weekKey = L.weekKeyOf(new Date()); ui.tableWeek = ui.weekKey; ui.tableMonth = L.monthKeyOfDate(new Date()); save(); closeSheet(); render(); toast('Toutes les données ont été effacées.'); } else if (v === 'import') { doImport(); } return; }
     if (a === 'welcome-submit') { const c = activeCollab() || state.collaborateurs[0]; const cv = $('cf-nom'); if (cv) { const nom = (cv.value || '').trim(); if (!nom) { toast('Indiquez votre nom.'); cv.focus(); return; } c.nom = nom; c.qualification = ($('cf-qual').value || '').trim(); c.agence = ($('cf-agence').value || '').trim(); c.affaire = ($('cf-affaire').value || '').trim(); state.meta.onboarded = true; state.meta.lastCollab = c.id; ui.activeId = c.id; save(); closeSheet(); const added = L.runAutoClosures(state, new Date()); if (added.length) { save(); render(); openSheet({ type: 'ready', keys: added }); } else render(); toast('Bienvenue ! Votre carnet est prêt.'); } return; }
     if (a === 'prev-week') { prevWeek(-1); return; } if (a === 'next-week') { prevWeek(1); return; }
     if (a === 'this-week') { ui.weekKey = L.weekKeyOf(new Date()); render(); return; }
     if (a === 'open-day') { openSheet({ type: 'day', collabId: ui.activeId, weekKey: ui.weekKey, dayIdx: Number(el.dataset.i) }); return; }
     if (a === 'step-day') {
-      const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); const cr = carnet(c); const tid = el.dataset.type;
-      const cur = L.getHours(cr, s.weekKey, s.dayIdx, tid); let nv = Math.round((cur + Number(el.dataset.delta)) * 2) / 2; if (nv < 0) nv = 0; if (nv > 24) nv = 24;
+      const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); const cr = carnet(c); const tid = el.dataset.type; const aid = el.dataset.affaire || null;
+      const cur = L.getHours(cr, s.weekKey, s.dayIdx, tid, aid); let nv = Math.round((cur + Number(el.dataset.delta)) * 2) / 2; if (nv < 0) nv = 0; if (nv > 24) nv = 24;
       const total = L.dayTotal(cr, s.weekKey, s.dayIdx); if (total - cur + nv > 24) { toast('Une journée ne peut pas dépasser 24 h.'); return; }
-      L.setHours(cr, s.weekKey, s.dayIdx, tid, nv); save(); render(); return;
+      L.setHours(cr, s.weekKey, s.dayIdx, tid, nv, aid); save(); render(); return;
     }
     if (a === 'set-day') {
-      const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); const cr = carnet(c); const tid = el.dataset.type; const val = Number(el.dataset.val);
-      const total = L.dayTotal(cr, s.weekKey, s.dayIdx); const cur = L.getHours(cr, s.weekKey, s.dayIdx, tid); if (total - cur + val > 24) { toast('Une journée ne peut pas dépasser 24 h.'); return; }
-      L.setHours(cr, s.weekKey, s.dayIdx, tid, val); save(); render(); return;
+      const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); const cr = carnet(c); const tid = el.dataset.type; const aid = el.dataset.affaire || null; const val = Number(el.dataset.val);
+      const total = L.dayTotal(cr, s.weekKey, s.dayIdx); const cur = L.getHours(cr, s.weekKey, s.dayIdx, tid, aid); if (total - cur + val > 24) { toast('Une journée ne peut pas dépasser 24 h.'); return; }
+      L.setHours(cr, s.weekKey, s.dayIdx, tid, val, aid); save(); render(); return;
     }
-    if (a === 'clear-day') { const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); const cr = carnet(c); state.types.forEach(function (t) { L.setHours(cr, s.weekKey, s.dayIdx, t.id, 0); }); save(); render(); return; }
+    if (a === 'clear-day') { const s = ui.sheet; if (!s || s.type !== 'day') return; const c = L.getCollab(state, s.collabId); if (!c) return; const cr = carnet(c); const affs = L.storedAffaires(cr, s.weekKey); affs.forEach(function (af) { state.types.forEach(function (t) { L.setHours(cr, s.weekKey, s.dayIdx, t.id, 0, af.id); }); }); save(); render(); return; }
     if (a === 'open-quick') {
-      const c = activeCollab(); if (!c) return; const cr = carnet(c); const vals = {}; state.types.forEach(function (t) { let v = 0; for (let i = 0; i < 7; i++) { const h = L.getHours(cr, ui.weekKey, i, t.id); if (h > 0 && v === 0) v = h; } vals[t.id] = v; });
-      openSheet({ type: 'quick', collabId: c.id, weekKey: ui.weekKey, values: vals, days: [true, true, true, true, true, false, false] }); return;
+      const c = activeCollab(); if (!c) return; const cr = carnet(c); const affs = L.weekAffaires(cr, ui.weekKey); const pick = affs.filter(function (af) { return L.affaireTotal(cr, ui.weekKey, af.id) > 0; })[0] || affs[0];
+      openSheet({ type: 'quick', collabId: c.id, weekKey: ui.weekKey, affaireId: pick ? pick.id : null, values: quickValuesFor(cr, ui.weekKey, pick ? pick.id : null), days: [true, true, true, true, true, false, false] }); return;
     }
     if (a === 'quick-toggle-day') { const s = ui.sheet; if (!s || s.type !== 'quick') return; s.days[Number(el.dataset.i)] = !s.days[Number(el.dataset.i)]; renderSheet(); return; }
     if (a === 'quick-step') { const s = ui.sheet; if (!s || s.type !== 'quick') return; const tid = el.dataset.type; let nv = Math.round(((s.values[tid] || 0) + Number(el.dataset.delta)) * 2) / 2; if (nv < 0) nv = 0; if (nv > 24) nv = 24; s.values[tid] = nv; renderSheet(); return; }
     if (a === 'quick-set') { const s = ui.sheet; if (!s || s.type !== 'quick') return; s.values[el.dataset.type] = Number(el.dataset.val); renderSheet(); return; }
+    if (a === 'quick-affaire') { const s = ui.sheet; if (!s || s.type !== 'quick') return; const c = L.getCollab(state, s.collabId); if (!c) return; const cr = carnet(c); s.affaireId = el.dataset.id; s.values = quickValuesFor(cr, s.weekKey, s.affaireId); renderSheet(); return; }
     if (a === 'quick-apply') { applyQuick(); return; }
     if (a === 'prev-table-week') { prevWeek(-1); return; } if (a === 'next-table-week') { prevWeek(1); return; }
     if (a === 'prev-table-month') { shiftTableMonth(-1); return; } if (a === 'next-table-month') { shiftTableMonth(1); return; }
@@ -502,13 +573,18 @@
     const chosen = state.types.filter(function (t) { return (s.values[t.id] || 0) > 0; });
     if (!s.days.some(Boolean)) { toast('Choisissez au moins un jour.'); return; }
     if (!chosen.length) { toast('Choisissez au moins une ligne avec des heures.'); return; }
+    if (!s.affaireId) { const first = L.weekAffaires(cr, s.weekKey)[0]; s.affaireId = first ? first.id : '__default__'; }
+    const map = {}; chosen.forEach(function (t) { map[t.id] = s.values[t.id]; });
     for (let i = 0; i < 7; i++) {
-      if (!s.days[i]) continue; let total = 0;
-      state.types.forEach(function (t) { total += chosen.some(function (x) { return x.id === t.id; }) ? (s.values[t.id] || 0) : L.getHours(cr, s.weekKey, i, t.id); });
-      if (total > 24) { toast('Le total de ' + L.JOURS[i].nom.toLowerCase() + ' dépasserait 24 h.'); return; }
+      if (!s.days[i]) continue;
+      let newTarget = 0;
+      state.types.forEach(function (t) { newTarget += map[t.id] !== undefined ? map[t.id] : L.getHours(cr, s.weekKey, i, t.id, s.affaireId); });
+      const curTarget = L.affaireDayTotal(cr, s.weekKey, s.affaireId, i); const total = L.dayTotal(cr, s.weekKey, i);
+      if (total - curTarget + newTarget > 24.0001) { toast('Le total de ' + L.JOURS[i].nom.toLowerCase() + ' dépasserait 24 h.'); return; }
     }
-    for (let i = 0; i < 7; i++) { if (!s.days[i]) continue; chosen.forEach(function (t) { L.setHours(cr, s.weekKey, i, t.id, s.values[t.id]); }); }
-    save(); closeSheet(); render(); toast('Semaine remplie.');
+    const curAff = L.weekAffaires(cr, s.weekKey).filter(function (af) { return af.id === s.affaireId; })[0]; const num = curAff ? (curAff.numero || '') : '';
+    for (let i = 0; i < 7; i++) { if (!s.days[i]) continue; chosen.forEach(function (t) { L.setHours(cr, s.weekKey, i, t.id, s.values[t.id], s.affaireId); }); }
+    save(); closeSheet(); render(); toast(num ? 'Semaine remplie pour l\'affaire ' + num + '.' : 'Semaine remplie.');
   }
 
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ui.deferredInstall = e; if (ui.tab === 'reglages') render(); });
