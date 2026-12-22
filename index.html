@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mes Heures — Pointages collaborateurs</title>
+  <meta name="description" content="Saisie mobile des heures de l'équipe et génération automatique du tableau hebdomadaire, mensuel ou complet en PDF et Excel.">
+  <meta name="theme-color" content="#0C2943">
+  <meta name="color-scheme" content="light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mes Heures">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="app-header" id="appHeader"></header>
+    <main id="view"></main>
+    <nav id="tabbar" aria-label="Navigation principale"></nav>
+  </div>
+  <div id="sheetBackdrop" class="hidden"></div>
+  <section id="sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Fenêtre"></section>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p style="padding:20px;text-align:center">Activez JavaScript pour utiliser Mes Heures.</p></noscript>
+  <script src="./logic.js"></script>
+  <script src="./export.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
