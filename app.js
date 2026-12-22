@@ -240,7 +240,7 @@
     // Aperçu
     h += '<div class="preview-card" id="preview-card"><div class="preview-head"><div><span class="preview-eyebrow">Aperçu du tableau</span><h2>' + esc(model.label) + '</h2></div><span class="total-badge">' + (model.blocks.length > 1 ? 'Total équipe ' : 'Total ') + '<strong>' + L.fmtHeures(model.grand) + '</strong></span></div><p class="swipe-hint">Faites glisser le tableau pour voir toutes les colonnes.</p>' + previewHTML(model) + '</div>';
     // Actions
-    h += '<div class="export-actions"><button class="btn btn-primary btn-wide" data-action="export-pdf"' + (ui.busy ? ' disabled' : '') + '>' + IC.doc + ' ' + (ui.busy === 'pdf' ? 'Création du PDF…' : (ui.tableMode === 'semaine' && state.clotures[ui.tableWeek] ? 'Télécharger le PDF de clôture' : 'Télécharger le PDF')) + '</button><div class="export-row"><button class="btn btn-outline" data-action="export-xlsx"' + (ui.busy ? ' disabled' : '') + '>' + IC.excel + ' ' + (ui.busy === 'xlsx' ? 'Création…' : 'Excel') + '</button><button class="btn btn-outline" data-action="export-share"' + (ui.busy ? ' disabled' : '') + '>' + IC.share + ' Partager</button></div></div>';
+    h += '<div class="export-actions"><button class="btn btn-primary btn-wide" data-action="export-pdf"' + (ui.busy ? ' disabled' : '') + '>' + IC.doc + ' ' + (ui.busy === 'pdf' ? 'Création du PDF…' : (ui.tableMode === 'semaine' && state.clotures[ui.tableWeek] && !L.clotureModifiee(state, ui.tableWeek) ? 'Télécharger le PDF de clôture' : 'Télécharger le PDF')) + '</button><div class="export-row"><button class="btn btn-outline" data-action="export-xlsx"' + (ui.busy ? ' disabled' : '') + '>' + IC.excel + ' ' + (ui.busy === 'xlsx' ? 'Création…' : 'Excel') + '</button><button class="btn btn-outline" data-action="export-share"' + (ui.busy ? ' disabled' : '') + '>' + IC.share + ' Partager</button></div></div>';
     h += '<p class="foot-hint">Le PDF et l\'Excel reprennent votre modèle : Semaine, Affaire, Heures travaillées, Intitulé, les sept jours, puis les totaux. Chaque collaborateur a son propre bloc.</p></div>';
     return h;
   }
@@ -400,6 +400,7 @@
 
   function footerCloture(key) {
     const cl = state.clotures[key]; if (!cl) return 'Généré le ' + nowFR();
+    if (L.clotureModifiee(state, key)) return 'Heures modifiées depuis la clôture du ' + L.dateClotureTexte(cl.date) + '  •  mise à jour requise';
     let t = 'Clôture ' + (cl.origine === 'auto' ? 'automatique' : 'manuelle') + ' du ' + L.dateClotureTexte(cl.date);
     if (cl.derniereGeneration && cl.derniereGeneration !== cl.date) t += '  •  mise à jour le ' + L.dateClotureTexte(cl.derniereGeneration);
     return t;
