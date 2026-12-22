@@ -212,7 +212,7 @@
   }
   function monthRows(carnet, mk, fromKey) {
     let rows = [], mt = 0;
-    weeksOfMonth(mk).forEach(function (k) { if (fromKey && k < fromKey) return; weekRows(carnet, k).forEach(function (r) { rows.push(r); }); mt += weekTotal(carnet, k); });
+    weeksOfMonth(mk).forEach(function (k) { if (fromKey && k < fromKey) return; const wt = weekTotal(carnet, k); if (wt <= 0) return; weekRows(carnet, k).forEach(function (r) { rows.push(r); }); mt += wt; });
     mt = round2(mt); rows.push({ kind: 'total', label: 'TOTAL ' + MOIS_MAJ[parseMonthKey(mk).m], heures: mt });
     return { rows: rows, total: mt };
   }
@@ -259,7 +259,7 @@
         let mk = startMK, total = 0, guard = 0; const rows = [];
         while (mk <= endMK && guard < 240) {
           const b = monthRows(carnet, mk, mk === startMK ? first : null);
-          b.rows.forEach(function (r) { rows.push(r); }); total += b.total; mk = shiftMonth(mk, 1); guard++;
+          if (b.total > 0) { b.rows.forEach(function (r) { rows.push(r); }); total += b.total; } mk = shiftMonth(mk, 1); guard++;
         }
         total = round2(total); rows.push({ kind: 'grand', heures: total });
         blocks.push({ id: c.id, titre: tableTitle(c), profilNom: c.nom, rows: rows, total: total });
