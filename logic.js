@@ -56,6 +56,10 @@
   function uid(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36); }
 
   /* ---------- État ---------- */
+  function newAffaire(numero, id) {
+    return { id: id || uid('a'), numero: String(numero == null ? '' : numero).trim().slice(0, 40), jours: [{}, {}, {}, {}, {}, {}, {}] };
+  }
+  function sameNumero(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
   function newCollaborateur(fields, index) {
     const f = fields || {};
     return {
@@ -65,27 +69,44 @@
   }
   function defaultState() {
     return {
-      v: 2,
+      v: 3,
       types: [{ id: 'jour', nom: 'Chantier jour' }, { id: 'nuit', nom: 'Chantier nuit' }],
       collaborateurs: [newCollaborateur({ id: 'c1', nom: 'Jean Wilner Maignant', qualification: 'électricien intérimaire', agence: '', affaire: '2600499', couleur: COULEURS[0] }, 0)],
       clotures: {},
       meta: { onboarded: false, annoncees: [], lastCollab: 'c1' }
     };
   }
-  function normalizeSemaines(raw, types) {
+  function normalizeJours(raw, types) {
+    const jours = []; let any = false;
+    for (let i = 0; i < 7; i++) {
+      const src = (raw && raw[i] && typeof raw[i] === 'object') ? raw[i] : {};
+      const day = {};
+      types.forEach(function (t) { const val = Number(src[t.id]); if (isFinite(val) && val > 0) { day[t.id] = Math.min(24, round2(val)); any = true; } });
+      jours.push(day);
+    }
+    return { jours: jours, any: any };
+  }
+  function normalizeSemaines(raw, types, defaultAffaire) {
     const out = {};
     if (!raw || typeof raw !== 'object') return out;
     Object.keys(raw).forEach(function (k) {
       if (!parseISODateStrict(k) || fromISODate(k).getDay() !== 1) return;
-      const w = raw[k]; if (!w || !Array.isArray(w.jours)) return;
-      const jours = []; let any = false;
-      for (let i = 0; i < 7; i++) {
-        const src = (w.jours[i] && typeof w.jours[i] === 'object') ? w.jours[i] : {};
-        const day = {};
-        types.forEach(function (t) { const val = Number(src[t.id]); if (isFinite(val) && val > 0) { day[t.id] = Math.min(24, round2(val)); any = true; } });
-        jours.push(day);
-      }
-      if (any) out[k] = { jours: jours };
+      const w = raw[k]; if (!w || typeof w !== 'object') return;
+      let source = [];
+      if (Array.isArray(w.affaires)) source = w.affaires;
+      else if (Array.isArray(w.jours)) source = [{ id: 'a1', numero: defaultAffaire || '', jours: w.jours }];
+      const affaires = []; const ids = {}; let weekAny = false;
+      source.forEach(function (a, i) {
+        if (!a || typeof a !== 'object') return;
+        let id = typeof a.id === 'string' && a.id ? a.id.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+        if (!id) id = 'a' + (i + 1);
+        let base = id, suffix = 2; while (ids[id]) { id = base + '_' + suffix; suffix++; }
+        ids[id] = true;
+        const nj = normalizeJours(a.jours, types); if (!nj.any) return;
+        weekAny = true;
+        affaires.push({ id: id, numero: String(a.numero == null ? (defaultAffaire || '') : a.numero).trim().slice(0, 40), jours: nj.jours });
+      });
+      if (weekAny) out[k] = { affaires: affaires };
     });
     return out;
   }
@@ -114,7 +135,7 @@
         const nc = newCollaborateur({ id: (typeof c.id === 'string' && c.id ? c.id.replace(/[^a-zA-Z0-9_-]/g, '') : '') || ('c' + (i + 1)), nom: String(c.nom || '').slice(0, 80), qualification: String(c.qualification || '').slice(0, 80), agence: String(c.agence || '').slice(0, 80), affaire: String(c.affaire || '').slice(0, 40), couleur: /^#[0-9A-Fa-f]{6}$/.test(c.couleur || '') ? c.couleur : COULEURS[i % COULEURS.length], actif: c.actif !== false }, i);
         if (ids[nc.id]) nc.id = uid('c'); ids[nc.id] = true;
         if (!nc.nom) nc.nom = 'Collaborateur ' + (i + 1);
-        nc.semaines = normalizeSemaines(c.semaines, st.types);
+        nc.semaines = normalizeSemaines(c.semaines, st.types, nc.affaire);
         list.push(nc);
       });
       if (list.length) st.collaborateurs = list.slice(0, 60);
@@ -140,20 +161,101 @@
   function collabHasHours(collab) { return Object.keys(collab.semaines || {}).length > 0; }
   function removeCollabPermanent(state, id) { state.collaborateurs = state.collaborateurs.filter(function (c) { return c.id !== id; }); if (state.meta.lastCollab === id) state.meta.lastCollab = ''; }
 
-  function ensureWeek(carnet, key) { if (!carnet.semaines[key]) carnet.semaines[key] = { jours: [{}, {}, {}, {}, {}, {}, {}] }; return carnet.semaines[key]; }
-  function getHours(carnet, key, dayIdx, typeId) { const w = carnet.semaines[key]; if (!w || !w.jours[dayIdx]) return 0; const v = Number(w.jours[dayIdx][typeId]); return isFinite(v) && v > 0 ? v : 0; }
-  function cleanupWeek(carnet, key) { const w = carnet.semaines[key]; if (!w) return; if (!w.jours.some(function (d) { return Object.keys(d).length; })) delete carnet.semaines[key]; }
-  function setHours(carnet, key, dayIdx, typeId, val) { const w = ensureWeek(carnet, key); const v = round2(Math.max(0, Number(val) || 0)); if (v <= 0) delete w.jours[dayIdx][typeId]; else w.jours[dayIdx][typeId] = Math.min(24, v); cleanupWeek(carnet, key); }
+  function ensureWeek(carnet, key) {
+    let w = carnet.semaines[key];
+    if (!w) w = carnet.semaines[key] = { affaires: [newAffaire(carnet.profil.affaire || '')] };
+    if (!Array.isArray(w.affaires)) {
+      const legacyJours = Array.isArray(w.jours) ? w.jours : [{}, {}, {}, {}, {}, {}, {}];
+      w = carnet.semaines[key] = { affaires: [newAffaire(carnet.profil.affaire || '', 'a1')] };
+      w.affaires[0].jours = legacyJours;
+    }
+    if (!w.affaires.length) w.affaires.push(newAffaire(carnet.profil.affaire || ''));
+    return w;
+  }
+  function storedAffaires(carnet, key) { const w = carnet.semaines[key]; return w && Array.isArray(w.affaires) ? w.affaires : []; }
+  function weekAffaires(carnet, key) {
+    const list = storedAffaires(carnet, key); if (list.length) return list;
+    return [{ id: '__default__', numero: carnet.profil.affaire || '', jours: [{}, {}, {}, {}, {}, {}, {}], virtuel: true }];
+  }
+  function findAffaire(carnet, key, affaireId) { return storedAffaires(carnet, key).filter(function (a) { return a.id === affaireId; })[0] || null; }
+  function resolveAffaire(carnet, key, affaireId) {
+    const w = ensureWeek(carnet, key);
+    if (!affaireId || affaireId === '__default__') return w.affaires[0];
+    return w.affaires.filter(function (a) { return a.id === affaireId; })[0] || null;
+  }
+  function getHours(carnet, key, dayIdx, typeId, affaireId) {
+    const w = carnet.semaines[key]; if (!w || !Array.isArray(w.affaires)) return 0;
+    if (affaireId) {
+      const af = affaireId === '__default__' ? w.affaires[0] : w.affaires.filter(function (a) { return a.id === affaireId; })[0];
+      if (!af || !af.jours[dayIdx]) return 0;
+      const v = Number(af.jours[dayIdx][typeId]); return isFinite(v) && v > 0 ? v : 0;
+    }
+    let s = 0;
+    w.affaires.forEach(function (af) { const d = af.jours[dayIdx]; const v = d ? Number(d[typeId]) : 0; if (isFinite(v) && v > 0) s += v; });
+    return round2(s);
+  }
+  function cleanupWeek(carnet, key) {
+    const w = carnet.semaines[key]; if (!w) return;
+    const has = Array.isArray(w.affaires) && w.affaires.some(function (af) { return af.jours.some(function (d) { return Object.keys(d).length; }); });
+    if (!has) delete carnet.semaines[key];
+  }
+  function setHours(carnet, key, dayIdx, typeId, val, affaireId) {
+    const af = resolveAffaire(carnet, key, affaireId); if (!af) return;
+    const v = round2(Math.max(0, Number(val) || 0));
+    if (v <= 0) delete af.jours[dayIdx][typeId]; else af.jours[dayIdx][typeId] = Math.min(24, v);
+    cleanupWeek(carnet, key);
+  }
+  function affaireDayTotal(carnet, key, affaireId, dayIdx) {
+    const w = carnet.semaines[key]; if (!w || !Array.isArray(w.affaires)) return 0;
+    const af = affaireId === '__default__' ? w.affaires[0] : w.affaires.filter(function (a) { return a.id === affaireId; })[0];
+    if (!af || !af.jours[dayIdx]) return 0;
+    let s = 0; Object.keys(af.jours[dayIdx]).forEach(function (tid) { const v = Number(af.jours[dayIdx][tid]); if (isFinite(v) && v > 0) s += v; }); return round2(s);
+  }
+  function affaireTotal(carnet, key, affaireId) {
+    const w = carnet.semaines[key]; if (!w || !Array.isArray(w.affaires)) return 0;
+    const af = affaireId === '__default__' ? w.affaires[0] : w.affaires.filter(function (a) { return a.id === affaireId; })[0];
+    if (!af) return 0;
+    let s = 0; af.jours.forEach(function (d) { Object.keys(d).forEach(function (tid) { const v = Number(d[tid]); if (isFinite(v) && v > 0) s += v; }); }); return round2(s);
+  }
+  function addAffaire(carnet, key, numero) {
+    const num = String(numero == null ? '' : numero).trim().slice(0, 40);
+    if (!num) return { ok: false, reason: 'empty' };
+    const w = ensureWeek(carnet, key);
+    const ex = w.affaires.filter(function (a) { return sameNumero(a.numero, num); })[0];
+    if (ex) return { ok: true, created: false, affaire: ex };
+    const af = newAffaire(num); w.affaires.push(af); return { ok: true, created: true, affaire: af };
+  }
+  function updateAffaire(carnet, key, affaireId, numero) {
+    const num = String(numero == null ? '' : numero).trim().slice(0, 40);
+    if (!num) return { ok: false, reason: 'empty' };
+    const w = ensureWeek(carnet, key);
+    let af = w.affaires.filter(function (a) { return a.id === affaireId; })[0];
+    if (!af && affaireId === '__default__') af = w.affaires[0];
+    if (!af) return { ok: false, reason: 'missing' };
+    const ex = w.affaires.filter(function (a) { return a !== af && sameNumero(a.numero, num); })[0];
+    if (ex) return { ok: false, reason: 'duplicate', affaire: ex };
+    af.numero = num; return { ok: true, affaire: af };
+  }
+  function removeAffaire(carnet, key, affaireId) {
+    const w = carnet.semaines[key]; if (!w || !Array.isArray(w.affaires)) return false;
+    const before = w.affaires.length; w.affaires = w.affaires.filter(function (a) { return a.id !== affaireId; });
+    cleanupWeek(carnet, key); return w.affaires.length !== before;
+  }
   function dayTotal(carnet, key, dayIdx) { let s = 0; carnet.types.forEach(function (t) { s += getHours(carnet, key, dayIdx, t.id); }); return round2(s); }
   function weekTotal(carnet, key) { let s = 0; for (let i = 0; i < 7; i++) s += dayTotal(carnet, key, i); return round2(s); }
   function typeTotal(carnet, key, typeId) { let s = 0; for (let i = 0; i < 7; i++) s += getHours(carnet, key, i, typeId); return round2(s); }
   function weekDaysWorked(carnet, key) { let n = 0; for (let i = 0; i < 7; i++) if (dayTotal(carnet, key, i) > 0) n++; return n; }
   function weekBreakdown(carnet, key) { return carnet.types.map(function (t) { return { id: t.id, nom: t.nom, heures: typeTotal(carnet, key, t.id) }; }).filter(function (x) { return x.heures > 0; }); }
+  function affaireBreakdown(carnet, key) { return storedAffaires(carnet, key).map(function (af) { return { id: af.id, numero: af.numero || '', heures: affaireTotal(carnet, key, af.id) }; }).filter(function (x) { return x.heures > 0; }); }
   function dayTotals(carnet, key) { const a = []; for (let i = 0; i < 7; i++) a.push(dayTotal(carnet, key, i)); return a; }
   function allWeekKeys(carnet) { return Object.keys(carnet.semaines || {}).filter(function (k) { return weekTotal(carnet, k) > 0; }).sort(); }
   function earliestWeek(carnet) { const a = allWeekKeys(carnet); return a.length ? a[0] : null; }
   function latestWeek(carnet) { const a = allWeekKeys(carnet); return a.length ? a[a.length - 1] : null; }
-  function collabTotal(collab) { let s = 0; Object.keys(collab.semaines || {}).forEach(function (k) { const v = Object.values(collab.semaines[k].jours).reduce(function (a, d) { return a + Object.values(d).reduce(function (x, y) { return x + (Number(y) || 0); }, 0); }, 0); s += v; }); return round2(s); }
+  function collabTotal(collab) {
+    let s = 0;
+    Object.keys(collab.semaines || {}).forEach(function (k) { const affs = Array.isArray(collab.semaines[k].affaires) ? collab.semaines[k].affaires : []; affs.forEach(function (af) { af.jours.forEach(function (d) { Object.keys(d).forEach(function (tid) { const v = Number(d[tid]); if (isFinite(v) && v > 0) s += v; }); }); }); });
+    return round2(s);
+  }
 
   /* ---------- Valeurs d'équipe ---------- */
   function teamWeekKeys(state) { const set = {}; state.collaborateurs.forEach(function (c) { allWeekKeys(carnetOf(state, c)).forEach(function (k) { set[k] = true; }); }); return Object.keys(set).sort(); }
@@ -201,13 +303,15 @@
     return nom + (q ? ' (' + q + ')' : '') + (a ? ' --- ' + a : '');
   }
   function weekRows(carnet, key) {
-    const profil = carnet.profil, label = weekLabel(key); const rows = []; let any = false;
-    carnet.types.forEach(function (t) {
-      const jours = []; for (let i = 0; i < 7; i++) jours.push(getHours(carnet, key, i, t.id));
-      const total = round2(jours.reduce(function (a, b) { return a + b; }, 0));
-      if (total > 0) { any = true; rows.push({ kind: 'data', semaine: label, affaire: profil.affaire || '', heures: total, intitule: t.nom, jours: jours, typeId: t.id }); }
+    const profil = carnet.profil, label = weekLabel(key); const rows = [];
+    storedAffaires(carnet, key).forEach(function (af) {
+      carnet.types.forEach(function (t) {
+        const jours = []; for (let i = 0; i < 7; i++) jours.push(getHours(carnet, key, i, t.id, af.id));
+        const total = round2(jours.reduce(function (a, b) { return a + b; }, 0));
+        if (total > 0) rows.push({ kind: 'data', semaine: label, affaire: af.numero || '', heures: total, intitule: t.nom, jours: jours, typeId: t.id, affaireId: af.id });
+      });
     });
-    if (!any) rows.push({ kind: 'data', semaine: label, affaire: profil.affaire || '', heures: 0, intitule: carnet.types[0] ? carnet.types[0].nom : 'Heures', jours: [0, 0, 0, 0, 0, 0, 0], typeId: carnet.types[0] ? carnet.types[0].id : null });
+    if (!rows.length) rows.push({ kind: 'data', semaine: label, affaire: profil.affaire || '', heures: 0, intitule: carnet.types[0] ? carnet.types[0].nom : 'Heures', jours: [0, 0, 0, 0, 0, 0, 0], typeId: carnet.types[0] ? carnet.types[0].id : null });
     return rows;
   }
   function monthRows(carnet, mk, fromKey) {
@@ -282,11 +386,11 @@
     weeksOfMonth: weeksOfMonth, shiftMonth: shiftMonth, shortDate: shortDate, weekRangeShort: weekRangeShort, dayLongLabel: dayLongLabel, capitalize: capitalize,
     round2: round2, fmtNum: fmtNum, fmtHeures: fmtHeures, uid: uid,
     defaultState: defaultState, normalizeState: normalizeState, newCollaborateur: newCollaborateur, addCollab: addCollab, activeCollabs: activeCollabs, getCollab: getCollab, carnetOf: carnetOf, collabHasHours: collabHasHours, removeCollabPermanent: removeCollabPermanent, collabTotal: collabTotal,
-    ensureWeek: ensureWeek, getHours: getHours, setHours: setHours, cleanupWeek: cleanupWeek,
-    dayTotal: dayTotal, weekTotal: weekTotal, typeTotal: typeTotal, weekDaysWorked: weekDaysWorked, weekBreakdown: weekBreakdown, dayTotals: dayTotals,
+    ensureWeek: ensureWeek, storedAffaires: storedAffaires, weekAffaires: weekAffaires, findAffaire: findAffaire, addAffaire: addAffaire, updateAffaire: updateAffaire, removeAffaire: removeAffaire, getHours: getHours, setHours: setHours, cleanupWeek: cleanupWeek, affaireDayTotal: affaireDayTotal, affaireTotal: affaireTotal,
+    dayTotal: dayTotal, weekTotal: weekTotal, typeTotal: typeTotal, weekDaysWorked: weekDaysWorked, weekBreakdown: weekBreakdown, affaireBreakdown: affaireBreakdown, dayTotals: dayTotals,
     allWeekKeys: allWeekKeys, earliestWeek: earliestWeek, latestWeek: latestWeek,
     teamWeekKeys: teamWeekKeys, teamWeekTotal: teamWeekTotal, teamMonthTotal: teamMonthTotal, teamTotal: teamTotal, teamWeekCollabs: teamWeekCollabs,
     closedWeekKeys: closedWeekKeys, newlyClosed: newlyClosed, markAnnounced: markAnnounced, runAutoClosures: runAutoClosures, genererCloture: genererCloture, clotureModifiee: clotureModifiee, dateClotureTexte: dateClotureTexte,
-    tableTitle: tableTitle, buildModel: buildModel
+    tableTitle: tableTitle, weekRows: weekRows, monthRows: monthRows, buildModel: buildModel
   };
 })(typeof window !== 'undefined' ? window : globalThis);
